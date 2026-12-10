@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Money Tracker</title>
-<meta name="description" content="دفتر شخصي لتسجيل المصروف والدخل والحوشة، بيحسب اليوم والأسبوع والشهر.">
+<meta name="description" content="Money Tracker: تطبيق شخصي لتسجيل المصروف والدخل والحوشة، بيحسب اليوم والأسبوع والشهر.">
 <meta name="theme-color" content="#1F2433">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/icon-192.png">
@@ -274,13 +274,13 @@ header.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-
   <header class="top">
     <div class="brand">
       <h1 data-en="Money Tracker" style="direction:ltr;text-align:right">Money Tracker</h1>
-      <div class="status" id="status">بيحمّل الدفتر…</div>
+      <div class="status" id="status">بيحمّل…</div>
     </div>
     <div class="hbtns">
       <button type="button" class="chipbtn" id="langBtn">English</button>
       <button type="button" class="chipbtn" id="palBtn" aria-expanded="false" aria-controls="pals" data-en="Colors">الألوان</button>
       <button type="button" class="chipbtn" id="bkBtn" aria-expanded="false" aria-controls="backup" hidden data-en="Backup">نسخة احتياطية</button>
-      <button type="button" class="chipbtn" id="refreshBtn" aria-label="حدّثي الدفتر" data-en-aria="Refresh">↻</button>
+      <button type="button" class="chipbtn" id="refreshBtn" aria-label="حدّثي" data-en-aria="Refresh">↻</button>
       <button type="button" class="chipbtn" id="logoutBtn" hidden data-en="Log out">خروج</button>
     </div>
     <div class="pals" id="pals" role="group" hidden><span id="palName"></span></div>
@@ -512,7 +512,7 @@ header.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h1 data-en="Money Tracker" style="direction:ltr;text-align:right">Money Tracker</h1><button type="button" class="chipbtn" id="aLang">English</button></div>
     <div class="seg" role="radiogroup" aria-label="دخول أو دفتر جديد" data-en-aria="Log in or new book">
       <label><input type="radio" name="amode" id="am-login" value="save" checked><span data-en="Log in">دخول</span></label>
-      <label><input type="radio" name="amode" id="am-new" value="save"><span data-en="New book">دفتر جديد</span></label>
+      <label><input type="radio" name="amode" id="am-new" value="save"><span data-en="New account">حساب جديد</span></label>
     </div>
     <form id="authForm" autocomplete="on">
       <label class="field"><span data-en="Name">الاسم</span><input id="aName" autocomplete="username" maxlength="30" autocapitalize="off"></label>
@@ -685,7 +685,7 @@ function applyStatic(){
   $('langBtn').textContent=lang==='en'?'عربي':'English';
   $('prevM').textContent=lang==='en'?'‹':'›'; $('nextM').textContent=lang==='en'?'›':'‹';
   const wc=$('wCat').value; $('wCat').innerHTML=CATS.expense.map(c=>'<option value="'+c+'">'+esc(catName(c))+'</option>').join(''); if(wc)$('wCat').value=wc;
-  $('pals').setAttribute('aria-label',L('ألوان الدفتر','Colors'));
+  $('pals').setAttribute('aria-label',L('الألوان','Colors'));
   applyPal(curPal);
   if(typeof debtFormUI==='function'){debtFormUI();wishFormUI()}
 }
@@ -720,9 +720,9 @@ function saveLocal(){if(!profile)return;try{localStorage.setItem(dataKey(),JSON.
 function setStatus(){
   const s=$('status');
   if(mode==='cloud'&&sbUser) s.textContent=L('متزامن مع حسابك · ','Synced to your account · ')+(sbUser.email||'');
-  else if(mode==='cloud') s.textContent=L('دفترك خاص بحسابك. محدش غيرك يقدر يشوفه، حتى لو فتح نفس اللينك.','Your book is private to your account. No one else can see it, even with the same link.');
+  else if(mode==='cloud') s.textContent=L('بياناتك خاصة بحسابك. محدش غيرك يقدر يشوفه، حتى لو فتح نفس اللينك.','Your book is private to your account. No one else can see it, even with the same link.');
   else if(mode==='local') s.textContent=profile?L('دفتر «'+(getProfiles()[profile]||{}).name+'» · محفوظ على المتصفح ده بس','“'+(getProfiles()[profile]||{}).name+'” · saved in this browser only'):'';
-  else s.textContent=L('بيحمّل الدفتر…','Loading…');
+  else s.textContent=L('بيحمّل…','Loading…');
 }
 async function init(){
   render();
@@ -1972,6 +1972,6 @@ switchTab(['add','month','money','plans','log'].includes(h0)?h0:'add',true);
 init();
 })();
 </script>
-<script>window.APP_BUILD='20261210124722';window.checkAppUpdate=async()=>{try{const r=await fetch('/version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.build&&j.build!==window.APP_BUILD){location.reload();return true}}catch(e){}return false};if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}</script>
+<script>window.APP_BUILD='20261210141921';window.checkAppUpdate=async()=>{try{const r=await fetch('/version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.build&&j.build!==window.APP_BUILD){location.reload();return true}}catch(e){}return false};if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}</script>
 </body>
 </html>
