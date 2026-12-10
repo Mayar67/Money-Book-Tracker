@@ -309,7 +309,7 @@ header.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-
         <label><input type="radio" name="type" id="t-expense" value="expense" checked><span data-en="Spent">صرفت</span></label>
         <label><input type="radio" name="type" id="t-income" value="income"><span data-en="Got paid">دخلّي</span></label>
         <label><input type="radio" name="type" id="t-save" value="save"><span data-en="Saved">حوّشت</span></label>
-        <label><input type="radio" name="type" id="t-withdraw" value="withdraw"><span data-en="Spent from savings">صرفت من التحويشة</span></label>
+        <label><input type="radio" name="type" id="t-withdraw" value="withdraw"><span data-en="Spent from an account">صرفت من حساب</span></label>
         <label><input type="radio" name="type" id="t-move" value="move"><span data-en="Sold / moved">بعت أو نقلت</span></label>
       </div>
       <div class="row">
@@ -419,6 +419,7 @@ header.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-
         <label class="field" id="acBankWrap" style="flex:1 1 140px"><span data-en="Which bank">أنهي بنك</span><input id="acBank" maxlength="40" placeholder="CIB، الأهلي، مصر…" data-en-ph="CIB, NBE, Banque Misr…"></label>
         <label class="field" style="flex:1 1 140px"><span id="acBalLbl">الرصيد دلوقتي</span><input id="acBal" inputmode="decimal" placeholder="0" style="direction:ltr;text-align:right"></label>
         <label class="field" style="flex:2 1 200px"><span data-en="Note (optional)">ملاحظة (اختياري)</span><input id="acNote" maxlength="80" placeholder="آخر 4 أرقام، الفرع…" data-en-ph="last 4 digits, branch…"></label>
+        <label id="acSpendWrap" style="display:flex;align-items:center;gap:8px;font-size:.88rem;cursor:pointer;flex:1 1 100%"><input type="checkbox" id="acSpend" style="width:18px;height:18px;accent-color:var(--accent)"><span data-en="I spend from this account (my pay goes in) — not savings">حساب بصرف منه (المرتب أو الدخل بينزل فيه): مش تحويش</span></label>
         <div class="actions" style="flex:1 1 100%">
           <button class="btn" type="submit" id="acSave">احفظي</button>
           <button class="btn ghost" type="button" id="acCancel" data-en="Cancel">إلغاء</button>
@@ -547,7 +548,7 @@ try{lang=localStorage.getItem('ledger-lang')||'ar'}catch(e){}
 const L=(ar,en)=>lang==='en'?en:ar;
 const CUR=()=>L('ج.م','EGP');
 
-const TYPES_AR={expense:'مصروف',income:'دخل',save:'حوشة',withdraw:'من التحويشة',move:'بيع أو نقل'};
+const TYPES_AR={expense:'مصروف',income:'دخل',save:'حوشة',withdraw:'من حساب',move:'بيع أو نقل'};
 const TYPES_EN={expense:'Expense',income:'Income',save:'Savings',withdraw:'From savings',move:'Sold / moved'};
 const isSpend=e=>e.type==='expense'||e.type==='withdraw';
 const typeName=t=>(lang==='en'?TYPES_EN:TYPES_AR)[t];
@@ -655,7 +656,15 @@ function ledger(ym,PS){
   let carry=0,res={carry:0,inc:0,out:0,sv:0,df:0,left:0};
   for(let m=minYm;m<=ym;m=addM(m,1)){
     let inc=0,out=0,sv=0;
-    bm.forEach((b,e)=>{if(b!==m)return;const a=+e.amount||0;if(e.type==='income')inc+=a;else if(e.type==='expense'&&!e.acct)out+=a;else if(e.type==='save')sv+=a;else if(e.type==='move'&&!e.to)inc+=a});
+    bm.forEach((b,e)=>{if(b!==m)return;const a=+e.amount||0;
+      if(e.type==='income')inc+=a;
+      else if(e.type==='expense'){if(!e.acct||isSpendAt(e.acct,m))out+=a}
+      else if(e.type==='withdraw'){if(isSpendAt(e.acct,m))out+=a}
+      else if(e.type==='save'){if(!(e.acct&&isSpendAt(e.acct,m)))sv+=a}
+      else if(e.type==='move'){const fM=isSpendAt(e.acct,m),tM=!e.to||isSpendAt(e.to,m);if(tM&&!fM)inc+=a;else if(fM&&!tM)sv+=a}});
+    // What was already in a spending account when it was marked joins that month's money.
+    acctList().forEach(ac=>{if(ac.spend&&ac.spendFrom===m){let bal=+ac.opening||0;bm.forEach((b,e)=>{if(b>=m)return;const a=+e.amount||0,mine=e.acct===ac.id;
+      if((e.type==='save'&&mine)||(e.type==='move'&&e.to===ac.id))bal+=a;else if(mine&&(e.type==='withdraw'||e.type==='expense'||e.type==='move'))bal-=a});inc+=bal}});
     const df=debtFlow(m), left=carry+inc-out-sv+df;
     if(m===ym) res={carry,inc,out,sv,df,left};
     carry=left;
@@ -1044,12 +1053,12 @@ function curStats(){
   const dayN=a=>Math.round((parse(a)-parse(start))/864e5)+1;
   const el=Math.max(1,dayN(ti)), dim=Math.max(el,dayN(end));
   const lg=ledger(ym,PS);
-  const mo=entries.filter(e=>e.type==='expense'&&!e.acct&&e.date&&budgetOf(e,PS)===ym);
+  const mo=entries.filter(e=>e.date&&budgetOf(e,PS)===ym&&((e.type==='expense'&&(!e.acct||isSpendAt(e.acct,ym)))||(e.type==='withdraw'&&isSpendAt(e.acct,ym))));
   const inc=lg.inc, sp=lg.out, sv=lg.sv, carry=lg.carry;
   const days=new Set(mo.map(e=>e.date)).size;
   // Expected spending for the days left: a typical day over the last 4 weeks (the median day,
   // so one big purchase like a course or clothes does not inflate every remaining day).
-  const dd={};entries.forEach(e=>{if(e.type==='expense'&&!e.acct&&e.date&&e.date<ti)dd[e.date]=(dd[e.date]||0)+(+e.amount||0)});
+  const dd={};entries.forEach(e=>{if(e.date&&e.date<ti&&((e.type==='expense'&&(!e.acct||isSpendAt(e.acct,ym)))||(e.type==='withdraw'&&isSpendAt(e.acct,ym))))dd[e.date]=(dd[e.date]||0)+(+e.amount||0)});
   const last=[];for(let i=1;i<=28;i++){const d=new Date(t);d.setDate(d.getDate()-i);last.push(dd[iso(d)]||0)}
   last.sort((a,b)=>a-b); const typ=(last[13]+last[14])/2;
   const avg=typ, rest=typ*(dim-el);
@@ -1801,6 +1810,11 @@ const ACK=()=>({pocket:L('كاش معايا للصرف','Spending cash'),bank:L(
 const isPocket=a=>!!a&&a.kind==='pocket';
 const isAsset=a=>a.kind==='gold'||a.kind==='property'||a.kind==='invest';
 const acctList=()=>Array.isArray(settings.accounts)?settings.accounts:[];
+/* A spending account (e.g. the bank the pay goes into) holds part of this month's money:
+   putting money in isn't saving, and spending from it is ordinary spending from this month's money.
+   It counts this way from the budget month it was marked (spendFrom). */
+const spendAcct=id=>{if(!id)return null;const a=acctList().find(x=>x.id===id);return a&&a.spend?a:null};
+const isSpendAt=(id,m)=>{const a=spendAcct(id);return !!a&&m>=(a.spendFrom||'0000-00')};
 const openAccts=keep=>acctList().filter(a=>!a.closed||a.id===keep);
 const saveAccts=keep=>openAccts(keep).filter(a=>!isPocket(a)||a.id===keep);
 /* The cash in hand she spends from. Counted from the moment she last set its balance:
@@ -1829,33 +1843,34 @@ function acctMoves(id,ym){
 }
 function acctBal(a){const m=acctMoves(a.id);return (+a.opening||0)+m.inn-m.out}
 function unassignedBal(){const m=acctMoves('');return m.inn-m.out}
-function totalSaved(){return acctList().filter(a=>!isPocket(a)).reduce((t,a)=>t+acctBal(a),0)+unassignedBal()}
+function totalSaved(){return acctList().filter(a=>!isPocket(a)&&!a.spend).reduce((t,a)=>t+acctBal(a),0)+unassignedBal()}
 let acEdit=null, acDelArmed=false;
 function drawAccounts(ym){
   const accs=acctList(), un=acctMoves('',ym), unBal=unassignedBal();
-  const assets=accs.filter(isAsset).reduce((t,a)=>t+acctBal(a),0), cashT=totalSaved()-assets;
+  const assets=accs.filter(a=>isAsset(a)&&!a.spend).reduce((t,a)=>t+acctBal(a),0), cashT=totalSaved()-assets;
   const cs=curStats(), mLeft=Math.max(0,cs.left), ig=incomeKinds(cs.ym);
   $('acctTotal').innerHTML=M(mLeft+totalSaved())+' '+CUR()+' <span style="font-size:.78rem">('+L('فلوس الشهر ','month money ')+money(mLeft)+' · '+L('في الحسابات ','in accounts ')+money(cashT)+(assets?' · '+L('دهب وأصول ','assets ')+money(assets):'')+')</span>';
   const monthRow='<div class="srcrow" style="border-color:var(--accent)"><div><div class="t">'+L('فلوس ','Money of ')+MO(+cs.ym.slice(5)-1)+L(' (اللي بصرف منها)',' (to spend)')+'</div>'+
     '<div class="sub">'+L('دخل: ','In: ')+(Object.keys(ig).length?Object.entries(ig).map(([c,v])=>esc(catName(c))+' '+money(v)).join(' · '):L('لسه مفيش','nothing yet'))+(cs.carry?' · '+L('مترحّل ','carried ')+money(Math.max(0,cs.carry)):'')+'</div>'+
     '<div class="sub">'+L('اتصرف ','spent ')+money(cs.sp)+(cs.sv?' · '+L('راح تحويشة أو حساب أو جمعية ','to savings, accounts or gamʿeya ')+money(cs.sv):'')+'</div>'+
     (cs.left<0?'<div class="sub" style="color:var(--out)">'+L('اتسجل صرف أكتر من الدخل بـ ','Logged more than came in by ')+money(-cs.left)+'</div>':'')+
-    '</div><span class="num" style="font-weight:600;font-size:1.05rem;color:var(--in)">'+money(mLeft)+'</span></div>';
+    '</div><span class="num" style="font-weight:600;font-size:1.05rem;color:var(--in)">'+money(mLeft)+'</span></div>'+
+    (accs.some(a=>a.spend&&!a.closed)?'<div class="muted" style="font-size:.76rem;margin:-2px 4px 2px">'+L('منهم في ','Of which in ')+accs.filter(a=>a.spend&&!a.closed).map(a=>esc(a.name)+' '+money(Math.max(0,acctBal(a)))).join(' · ')+'</div>':'');
   const row=(name,sub,bal,m,btn)=>'<div class="srcrow"><div><div class="t">'+name+'</div><div class="sub">'+sub+'</div>'+
     (bal<-0.004?'<div class="sub" style="color:var(--out)">'+L('اتسجل منه '+money(-bal)+' أكتر من اللي كان فيه. دوسي «تعديل» واكتبي اللي فيه فعلًا.','Logged '+money(-bal)+' more than it had. Tap Edit and enter what is really in it.')+'</div>':'')+
     ((m.mIn||m.mOut)?'<div class="sub">'+MO(viewM)+': '+(m.mIn?L('اتحط ','in ')+M(m.mIn):'')+(m.mIn&&m.mOut?' · ':'')+(m.mOut?L('اتسحب ','out ')+M(m.mOut):'')+'</div>':'')+(m.src?'<div class="sub">'+m.src+'</div>':'')+
     '</div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><span class="num" style="font-weight:600;font-size:1.05rem;color:var(--save)">'+money(Math.max(0,bal))+'</span>'+btn+'</div></div>';
-  const ord=accs.filter(isPocket).concat(accs.filter(a=>!a.closed&&!isPocket(a)),accs.filter(a=>a.closed&&!isPocket(a)));
+  const ord=accs.filter(a=>a.spend&&!a.closed).concat(accs.filter(a=>isPocket(a)&&!a.spend),accs.filter(a=>!a.closed&&!isPocket(a)&&!a.spend),accs.filter(a=>a.closed&&!isPocket(a)));
   const srcOf=id=>{const g={};entries.forEach(e=>{if(e.type==='save'&&e.acct===id&&e.date&&budgetOf(e)===ym){const k=e.fromSrc||'';g[k]=(g[k]||0)+(+e.amount||0)}});const ks=Object.keys(g);if(!ks.length)return '';
     return L('اللي اتحط جه ','Came ')+ks.map(k=>(k?L('من ','from ')+esc(catName(k)):L('من فلوس الشهر','from month money'))+' '+money(g[k])).join(' · ')};
   const mv=id=>{const m=acctMoves(id,ym);m.src=srcOf(id);return m};
-  let h=monthRow+ord.map(a=>row(esc(a.name),[a.closed?L('اتباع أو اتقفل','sold / closed'):'',ACK()[a.kind]||'',a.kind==='bank'&&a.bank?esc(a.bank):'',a.kind==='gold'&&a.grams?money(a.grams)+L(' جرام',' g')+(a.karat?L(' عيار ',' ')+a.karat+L('','k'):''):'',isAsset(a)?L('قيمته التقريبية','approx. value'):'',isPocket(a)?L('مش من التحويشة: بيقل لما تصرفي كاش وبيزيد لما تقبضي كاش','not savings: goes down with cash spending, up with cash income'):'',esc(a.note||'')].filter(Boolean).join(' · '),acctBal(a),mv(a.id),'<button type="button" data-ac="'+esc(a.id)+'">'+L('تعديل','Edit')+'</button>')).join('');
+  let h=monthRow+ord.map(a=>row(esc(a.name),[a.closed?L('اتباع أو اتقفل','sold / closed'):'',ACK()[a.kind]||'',a.kind==='bank'&&a.bank?esc(a.bank):'',a.kind==='gold'&&a.grams?money(a.grams)+L(' جرام',' g')+(a.karat?L(' عيار ',' ')+a.karat+L('','k'):''):'',isAsset(a)?L('قيمته التقريبية','approx. value'):'',a.spend?L('حساب صرف: فلوسه جزء من فلوس الشهر، مش تحويش','spending account: part of this month’s money, not savings'):'',isPocket(a)?L('مش من التحويشة: بيقل لما تصرفي كاش وبيزيد لما تقبضي كاش','not savings: goes down with cash spending, up with cash income'):'',esc(a.note||'')].filter(Boolean).join(' · '),acctBal(a),mv(a.id),'<button type="button" data-ac="'+esc(a.id)+'">'+L('تعديل','Edit')+'</button>')).join('');
   if(unBal||un.mIn||un.mOut) h+=row(L('تحويشة مش متحدد مكانها','Savings not assigned'),L('حوشة أو صرف من التحويشة من غير ما تحددي الحساب. دوسي «تعديل» على الحركة في السجل واختاري الحساب.','Savings or spending without an account. Edit the entry in the log and choose one.'),unBal,un,'');
   if(!ord.length&&!(unBal||un.mIn||un.mOut)) h+='<div class="empty">'+L('ضيفي حساباتك وتحويشتك: حساب البنك (وأنهي بنك)، حساب البريد، الكاش اللي على جنب، والدهب أو العقار أو الشهادات، وحطي رصيد أو قيمة كل واحد. بعدها لما تحوّشي أو تصرفي منه، الدفتر هيقولك اتحط كام واتسحب كام وفاضل كام في كل واحد.','Add your accounts: bank (and which bank), post office, and cash put aside, with each balance. Then saving into or spending from one updates what is left in it.')+'</div>';
   $('acctList').innerHTML=h;
 }
-function acFormUI(){const k=$('acKind').value;$('acBankWrap').hidden=k!=='bank';$('acGramsWrap').hidden=k!=='gold';$('acKaratWrap').hidden=k!=='gold';$('acBalLbl').textContent=k==='pocket'?L('معاكي كام دلوقتي','How much you have now'):(k==='gold'||k==='property'||k==='invest')?L('قيمته دلوقتي تقريبًا (ج.م)','Value now, approx. (EGP)'):L('الرصيد دلوقتي','Balance now');$('acSave').textContent=acEdit?L('احفظي التعديل','Save changes'):L('ضيفي الحساب','Add account');$('acDel').hidden=!acEdit;$('acDel').textContent=acDelArmed?L('متأكدة؟ دوسي تاني','Sure? Tap again'):L('مسح الحساب','Delete account')}
-function openAcForm(a){acEdit=a?a.id:null;acDelArmed=false;$('acName').value=a?a.name:'';$('acKind').value=a?a.kind:'bank';$('acBank').value=a?(a.bank||''):'';$('acBal').value=a?Math.round(acctBal(a)*100)/100:'';$('acNote').value=a?(a.note||''):'';$('acGrams').value=a&&a.grams?a.grams:'';$('acKarat').value=a&&a.karat?String(a.karat):'21';$('acctForm').hidden=false;$('acctAdd').hidden=true;acFormUI();$('acName').focus()}
+function acFormUI(){const k=$('acKind').value;$('acSpendWrap').hidden=k==='pocket'||k==='gold'||k==='property'||k==='invest';$('acBankWrap').hidden=k!=='bank';$('acGramsWrap').hidden=k!=='gold';$('acKaratWrap').hidden=k!=='gold';$('acBalLbl').textContent=k==='pocket'?L('معاكي كام دلوقتي','How much you have now'):(k==='gold'||k==='property'||k==='invest')?L('قيمته دلوقتي تقريبًا (ج.م)','Value now, approx. (EGP)'):L('الرصيد دلوقتي','Balance now');$('acSave').textContent=acEdit?L('احفظي التعديل','Save changes'):L('ضيفي الحساب','Add account');$('acDel').hidden=!acEdit;$('acDel').textContent=acDelArmed?L('متأكدة؟ دوسي تاني','Sure? Tap again'):L('مسح الحساب','Delete account')}
+function openAcForm(a){acEdit=a?a.id:null;acDelArmed=false;$('acName').value=a?a.name:'';$('acKind').value=a?a.kind:'bank';$('acBank').value=a?(a.bank||''):'';$('acBal').value=a?Math.round(acctBal(a)*100)/100:'';$('acNote').value=a?(a.note||''):'';$('acSpend').checked=!!(a&&a.spend);$('acGrams').value=a&&a.grams?a.grams:'';$('acKarat').value=a&&a.karat?String(a.karat):'21';$('acctForm').hidden=false;$('acctAdd').hidden=true;acFormUI();$('acName').focus()}
 function closeAcForm(){acEdit=null;$('acctForm').hidden=true;$('acctAdd').hidden=false}
 $('acctAdd').addEventListener('click',()=>openAcForm(null));
 $('acCancel').addEventListener('click',closeAcForm);
@@ -1866,6 +1881,8 @@ $('acctForm').addEventListener('submit',async e=>{
   const name=$('acName').value.trim(); if(!name){msg(L('اكتبي اسم الحساب.','Enter a name.'),true);$('acName').focus();return}
   const id=acEdit||('a'+Date.now().toString(36)), m=acctMoves(id), want=num($('acBal').value);
   const a={id,name,kind:$('acKind').value,bank:$('acKind').value==='bank'?$('acBank').value.trim():'',note:$('acNote').value.trim(),grams:$('acKind').value==='gold'?(num($('acGrams').value)||0):0,karat:$('acKind').value==='gold'?+$('acKarat').value:0,opening:Math.round(((isFinite(want)?want:0)-m.inn+m.out)*100)/100};
+  const old=acctList().find(x=>x.id===id);
+  if($('acSpend').checked&&a.kind!=='pocket'&&!isAsset(a)){a.spend=true;a.spendFrom=old&&old.spend&&old.spendFrom?old.spendFrom:autoBudget(iso(new Date()),payStarts())}
   if(a.kind==='pocket'){a.opening=Math.round((isFinite(want)?want:0)*100)/100;a.anchorAt=Date.now()}
   const list=acctList().slice(), i=list.findIndex(x=>x.id===id); if(i>-1){if(list[i].closed&&Math.abs(a.opening+m.inn-m.out)<0.005)a.closed=true;list[i]=a} else list.push(a);
   try{await putSettings({accounts:list});closeAcForm();render();drawCats();msg(i>-1?L('اتعدّل.','Updated.'):L('اتضاف الحساب.','Account added.'))}catch(err){msg(L('ماتحفظش. جرّبي تاني.','Not saved. Try again.'),true)}
@@ -1887,7 +1904,7 @@ function drawOverall(list,ym,lg){
   $('ovBars').innerHTML=rows.map(([k,v])=>'<div class="bar"><span>'+esc(nm(k))+' <span class="muted num" style="font-size:.78rem">'+Math.round(v/tot*100)+'%</span></span><div class="track"><div class="fill" style="background:var('+(k==='m'?'--out':'--save')+');width:'+(v/mx*100)+'%"></div></div><span class="amt2">'+money(v)+'</span></div>').join('');
   const days={};list.forEach(e=>{const d=days[e.date]||(days[e.date]={t:0,m:0,s:0});const a=+e.amount||0;d.t+=a;if(src(e)==='m')d.m+=a;else d.s+=a});
   $('ovDays').innerHTML=Object.keys(days).sort().reverse().map(k=>{const d=days[k],dt=parse(k);
-    return '<div class="fx" style="padding:8px 12px"><div><div class="t" style="font-weight:500">'+WD(dt.getDay())+' '+dt.getDate()+' '+MO(dt.getMonth())+'</div>'+(d.s?'<div class="sub">'+(d.m?L('من فلوس الشهر ','month money ')+M(d.m)+' · ':'')+L('من التحويشة ','savings ')+M(d.s)+'</div>':'')+'</div><span class="num" style="font-weight:600;color:var(--out)">'+money(d.t)+'</span></div>'}).join('');
+    return '<div class="fx" style="padding:8px 12px"><div><div class="t" style="font-weight:500">'+WD(dt.getDay())+' '+dt.getDate()+' '+MO(dt.getMonth())+'</div>'+(d.s?'<div class="sub">'+(d.m?L('من فلوس الشهر ','month money ')+M(d.m)+' · ':'')+L('من الحسابات ','accounts ')+M(d.s)+'</div>':'')+'</div><span class="num" style="font-weight:600;color:var(--out)">'+money(d.t)+'</span></div>'}).join('');
 }
 
 /* ---------- keep fresh: new day, latest entries, latest version ---------- */
@@ -1955,6 +1972,6 @@ switchTab(['add','month','money','plans','log'].includes(h0)?h0:'add',true);
 init();
 })();
 </script>
-<script>window.APP_BUILD='20261209165614';window.checkAppUpdate=async()=>{try{const r=await fetch('/version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.build&&j.build!==window.APP_BUILD){location.reload();return true}}catch(e){}return false};if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}</script>
+<script>window.APP_BUILD='20261210124722';window.checkAppUpdate=async()=>{try{const r=await fetch('/version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.build&&j.build!==window.APP_BUILD){location.reload();return true}}catch(e){}return false};if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}</script>
 </body>
 </html>
